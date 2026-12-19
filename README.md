@@ -31,8 +31,43 @@ hw = transpile(qc, coupling_map=CouplingMap.heavy_hex(1, 1), optimization_level=
 print(hw.count_ops(), hw.layout.final)
 ```
 
-## Tests
+## Hybrid training
+
+```python
+import torch
+from qsimfr import Z, expval
+from qsimfr.nn import AngleEncoding, StronglyEntanglingLayers, HybridQNNLayer
+
+enc, ansatz = AngleEncoding("Y"), StronglyEntanglingLayers(layers=2)
+
+def circuit(qc, x, w):
+    enc(qc, x)
+    ansatz(qc, w)
+    return [expval(Z(q)) for q in range(2)]
+
+layer = HybridQNNLayer(circuit, {"w": ansatz.shape(2)}, num_qubits=2)
+model = torch.nn.Sequential(layer, torch.nn.Linear(2, 1))
+model(torch.rand(8, 2)).sum().backward()   # gradients flow through the circuit
+```
+
+## Studio
+
+```bash
+qsimfr-studio --port 8765
+```
+
+Open `http://127.0.0.1:8765` to compose circuits and run them on ideal, noisy
+or emulated-QPU targets (linear, grid, heavy-hex). You can inspect states,
+density matrices, histograms and trainability diagnostics, train a hybrid
+classifier, and export OpenQASM 3 or Python. The server also speaks the open
+QPU job protocol under `/qpu/v1`.
+
+## Tests and benchmarks
 
 ```bash
 pytest -q
+```
+
+```bash
+cd benchmarks && python run_all.py --quick
 ```

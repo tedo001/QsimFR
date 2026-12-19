@@ -351,16 +351,61 @@ torch when the inputs are tensors.
 
 ## 7. Studio — `qsimfr.studio`
 
-A FastAPI application serving a dependency-free browser UI. The UI lets you:
+`qsimfr-studio` (or `python -m qsimfr.studio.server`) starts a FastAPI app on
+`http://127.0.0.1:8765`. The browser UI is plain HTML, CSS and JavaScript with
+no external assets. The UI is a thin client: every view comes from a JSON endpoint
+in `service.py`, which does not depend on FastAPI and can be called directly.
 
-* compose circuits gate by gate on a grid, or as hybrid pipelines;
-* choose the target (ideal, noisy or emulated QPU) and topology (linear, grid
-  or heavy-hex);
-* inspect Bloch vectors, amplitudes, density matrices, histograms and
-  barren-plateau diagnostics;
-* export Python and OpenQASM 3.
+**Composer.** Gates are picked from a palette and clicked onto wires, one click
+per qubit with controls first. Gates fall into ASAP columns. An inspector edits
+angles: numbers, or expressions such as `phi/2` that create symbolic
+parameters, each of which gets a slider. Gates can also be reordered or deleted.
+Imported OpenQASM 3 loads back into the composer when it only uses palette
+gates. Otherwise, for example with mid-circuit feed-forward, it runs as
+imported.
 
-All views are JSON endpoints, so the studio can also be scripted.
+**Targets.**
+
+| Target | Engine | Settings |
+| --- | --- | --- |
+| Ideal | state vector, or density matrix when the program has resets, feed-forward or gates after measurement | — |
+| Noisy | density matrix | depolarizing 1q/2q error, readout error, optional T1/T2 |
+| Emulated QPU | `NoisyHardwareEmulator` on a synthetic calibrated device | linear, grid or heavy-hex topology; error scale |
+
+With the emulated target the circuit is routed and basis-translated. The Device
+tab then shows the compiled program, its two-qubit gate count, its schedule
+length (from the calibrated gate times) and the qubits it used on the coupling
+graph.
+
+**Views.**
+
+* State: Bloch vectors per qubit, amplitudes, purity and expectation values of
+  typed observables.
+* Density matrix: Re and Im ρ as diverging heatmaps.
+* Histogram: sampled counts against the exact distribution, plus the Hellinger
+  fidelity on the emulated QPU.
+* Diagnostics: gradient variance against width for global and local costs (a
+  barren-plateau scan), expressibility (KL against Haar) and Meyer–Wallach
+  entangling capability.
+* Hybrid pipeline: trains a scaler → encoding → ansatz → ⟨Z⟩ → linear
+  classifier on a toy dataset and shows loss, accuracy and the decision map.
+* Export: OpenQASM 3 and runnable Python.
+
+Every chart has a table view and works in light and dark themes.
+
+**Open QPU endpoint.** The same server exposes the REST job protocol under
+`/qpu/v1` (`GET target`, `POST jobs`, `GET jobs/{id}`, optional bearer
+token), backed by an emulated device. So
+`get_device("qpu.openqasm", url="http://127.0.0.1:8765/qpu")` treats the
+studio as a remote QPU. Infinite coherence times travel as `null`, which keeps
+the payload standard JSON.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/info`, `/api/gates`, `/api/topology` | version and limits, palette, device graph with calibration |
+| `POST /api/simulate` | circuit or QASM, bindings, target, shots, observables → every view |
+| `POST /api/qasm/export`, `/api/qasm/import`, `/api/export/python` | conversions |
+| `POST /api/diagnostics`, `/api/pipeline` | trainability analysis, hybrid training |
 
 ## 8. Verification
 
@@ -377,4 +422,12 @@ All views are JSON endpoints, so the studio can also be scripted.
   the adjoint and parameter-shift engines.
 
 `benchmarks/` times simulation, gradients and compilation as width and depth
-grow.
+grow. Every script also asserts its own correctness property, and
+`tests/test_benchmarks.py` runs each one in `--quick` mode:
+
+| Script | Measures | Asserts |
+| --- | --- | --- |
+| `bench_simulators.py` | state-vector width and batch scaling, density matrix with and without noise | fidelity > 1 − 1e−10, Tr ρ = 1 |
+| `bench_gradients.py` | adjoint, parameter-shift and SPSA Jacobians; torch backward through `QKernel` | engines agree to 1e−8 |
+| `bench_transpiler.py` | SWAPs, CX count, depth and compile time on linear, grid and heavy-hex | CX only on coupling edges; output distribution unchanged |
+| `bench_qasm.py` | export and parse throughput for symbolic, numeric and feed-forward programs | lossless round trip |

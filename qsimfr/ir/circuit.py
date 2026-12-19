@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import copy as _copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np

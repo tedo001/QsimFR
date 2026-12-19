@@ -271,13 +271,13 @@ def _p_d(B, t):
     return B.diag([B.ones(tuple(t.shape)), B.exp(1j * t)])
 
 
-def _u3(B, t, p, l):
+def _u3(B, t, p, lam):
     c, s = B.cos(t / 2), B.sin(t / 2)
-    return B.matrix([[c, -B.exp(1j * l) * s], [B.exp(1j * p) * s, B.exp(1j * (p + l)) * c]])
+    return B.matrix([[c, -B.exp(1j * lam) * s], [B.exp(1j * p) * s, B.exp(1j * (p + lam)) * c]])
 
 
-def _u2(B, p, l):
-    return _u3(B, B.asarray(PI / 2, real=True), p, l)
+def _u2(B, p, lam):
+    return _u3(B, B.asarray(PI / 2, real=True), p, lam)
 
 
 def _rxx(B, t):
@@ -480,15 +480,15 @@ _g(QGate("crx", 2, 1, param_names=("theta",),
          inverse_fn=_inv("crx", _neg), decomp_fn=_crx_dec))
 
 
-def _cu_mat(B, t, p, l, g):
+def _cu_mat(B, t, p, lam, g):
     ph = B.asarray(B.exp(1j * g), complex_=True)
-    return _block_controlled(B, ph[..., None, None] * _u3(B, t, p, l), 1, "1")
+    return _block_controlled(B, ph[..., None, None] * _u3(B, t, p, lam), 1, "1")
 
 
 def _cu_dec(ps):
-    t, p, l, g = ps
-    return [("p", (0,), (g,)), ("p", (0,), ((l + p) / 2,)), ("p", (1,), ((l - p) / 2,)),
-            ("cx", (0, 1), ()), ("u3", (1,), (-t / 2, 0.0, -(p + l) / 2)), ("cx", (0, 1), ()),
+    t, p, lam, g = ps
+    return [("p", (0,), (g,)), ("p", (0,), ((lam + p) / 2,)), ("p", (1,), ((lam - p) / 2,)),
+            ("cx", (0, 1), ()), ("u3", (1,), (-t / 2, 0.0, -(p + lam) / 2)), ("cx", (0, 1), ()),
             ("u3", (1,), (t / 2, p, 0.0))]
 
 

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QsimFR Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="viz-root">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">QsimFR Studio</span>
+      <span class="brand-version" id="version"></span>
+    </div>
+    <div class="topbar-actions">
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+      <button class="ghost" id="theme-toggle" type="button" aria-label="Color theme">Theme: system</button>
+    </div>
+  </header>
+
+  <section class="controls" aria-label="Execution target">
+    <div class="segmented" role="radiogroup" aria-label="Target">
+      <button type="button" role="radio" data-target="ideal" aria-checked="true">Ideal</button>
+      <button type="button" role="radio" data-target="noisy" aria-checked="false">Noisy</button>
+      <button type="button" role="radio" data-target="emulated" aria-checked="false">Emulated QPU</button>
+    </div>
+    <div class="ctl-group" data-for="noisy" hidden>
+      <label>1q error <input type="number" id="p1" value="0.002" min="0" max="1" step="0.001"></label>
+      <label>2q error <input type="number" id="p2" value="0.02" min="0" max="1" step="0.005"></label>
+      <label>Readout <input type="number" id="readout" value="0.02" min="0" max="1" step="0.005"></label>
+      <label>T1 µs <input type="number" id="t1" value="" min="0" step="10" placeholder="off"></label>
+      <label>T2 µs <input type="number" id="t2" value="" min="0" step="10" placeholder="off"></label>
+    </div>
+    <div class="ctl-group" data-for="emulated" hidden>
+      <label>Topology
+        <select id="topology">
+          <option value="linear">Linear</option>
+          <option value="grid">Grid</option>
+          <option value="heavy_hex" selected>Heavy-hex</option>
+        </select>
+      </label>
+      <label>Device qubits <input type="number" id="device-qubits" value="12" min="2" max="64" step="1"></label>
+      <label>Error scale <input type="range" id="quality" min="0" max="3" step="0.25" value="1"><output id="quality-out">1.00</output></label>
+    </div>
+    <div class="ctl-group">
+      <label>Shots <input type="number" id="shots" value="2048" min="0" max="1000000" step="256"></label>
+      <label>Seed <input type="number" id="seed" value="7" step="1"></label>
+      <button type="button" class="primary" id="run">Run</button>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="panel composer" aria-label="Circuit composer">
+      <div class="panel-head">
+        <h2>Circuit</h2>
+        <div class="qubit-count">
+          <button type="button" class="ghost icon" id="qubit-minus" aria-label="Remove a qubit">−</button>
+          <span id="qubit-label">3 qubits</span>
+          <button type="button" class="ghost icon" id="qubit-plus" aria-label="Add a qubit">+</button>
+          <button type="button" class="ghost" id="clear">Clear</button>
+        </div>
+      </div>
+      <div class="palette" id="palette" aria-label="Gate palette"></div>
+      <p class="hint" id="hint">Pick a gate, then click a wire. Multi-qubit gates take one click per qubit (controls first).</p>
+      <div class="banner" id="qasm-banner" hidden>
+        <span>Running an imported program with features the composer cannot edit.</span>
+        <button type="button" class="ghost" id="back-to-composer">Back to composer</button>
+      </div>
+      <pre class="code override-program" id="override-program" hidden></pre>
+      <div class="circuit-scroll"><svg id="circuit" role="img" aria-label="Circuit diagram"></svg></div>
+      <div class="inspector" id="inspector" aria-live="polite"></div>
+      <div class="subpanel">
+        <h3>Parameters</h3>
+        <div id="bindings" class="bindings"><p class="muted">Type a name such as <code>theta</code> into a rotation angle to create a parameter.</p></div>
+      </div>
+      <div class="subpanel">
+        <label class="block">Observables <span class="muted">(comma-separated, e.g. <code>Z0 Z1, 0.5 X2</code>)</span>
+          <input type="text" id="observables" value="Z0 Z1, X2" spellcheck="false">
+        </label>
+      </div>
+    </section>
+
+    <section class="panel results" aria-label="Results">
+      <nav class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="state">State</button>
+        <button role="tab" aria-selected="false" data-tab="density">Density matrix</button>
+        <button role="tab" aria-selected="false" data-tab="counts">Histogram</button>
+        <button role="tab" aria-selected="false" data-tab="device">Device</button>
+        <button role="tab" aria-selected="false" data-tab="diagnostics">Diagnostics</button>
+        <button role="tab" aria-selected="false" data-tab="pipeline">Hybrid pipeline</button>
+        <button role="tab" aria-selected="false" data-tab="export">Export</button>
+      </nav>
+
+      <div class="tab" data-panel="state">
+        <div class="note" id="reference-note" hidden>Hardware targets return counts only; the state views show the ideal reference state.</div>
+        <div class="tiles" id="state-tiles"></div>
+        <div class="card">
+          <div class="card-head"><h3>Bloch vectors</h3></div>
+          <div class="bloch-row" id="bloch"></div>
+        </div>
+        <div class="card" id="amp-card"></div>
+        <div class="card" id="expect-card"></div>
+      </div>
+
+      <div class="tab" data-panel="density" hidden>
+        <div class="card" id="dm-re-card"></div>
+        <div class="card" id="dm-im-card"></div>
+      </div>
+
+      <div class="tab" data-panel="counts" hidden>
+        <div class="tiles" id="count-tiles"></div>
+        <div class="card" id="hist-card"></div>
+      </div>
+
+      <div class="tab" data-panel="device" hidden>
+        <div class="tiles" id="device-tiles"></div>
+        <div class="card" id="topo-card"></div>
+        <div class="card">
+          <div class="card-head"><h3>Compiled program</h3></div>
+          <pre class="code" id="compiled-qasm">Run on the emulated QPU to see the routed, basis-translated program.</pre>
+        </div>
+      </div>
+
+      <div class="tab" data-panel="diagnostics" hidden>
+        <form class="inline-form" id="diag-form">
+          <label>Ansatz <select name="ansatz"><option value="hea">Hardware-efficient</option><option value="sel">Strongly entangling</option></select></label>
+          <label>Layers <select name="layers"><option value="scaled">2 × qubits</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option></select></label>
+          <label>Qubits <input name="qubits" value="2,3,4,5,6" size="10"></label>
+          <label>Samples <input name="samples" type="number" value="150" min="10" max="500"></label>
+          <button type="submit" class="primary">Analyse</button>
+        </form>
+        <div class="card" id="bp-card"></div>
+        <div class="card" id="expr-card"></div>
+      </div>
+
+      <div class="tab" data-panel="pipeline" hidden>
+        <div class="stages" id="stages" aria-label="Pipeline stages"></div>
+        <form class="inline-form" id="pipe-form">
+          <label>Dataset <select name="dataset"><option>moons</option><option>circles</option><option>xor</option><option>blobs</option></select></label>
+          <label>Encoding <select name="encoding"><option value="angle">Angle</option><option value="iqp">IQP</option><option value="zz">ZZ map</option></select></label>
+          <label>Ansatz <select name="ansatz"><option value="sel">Strongly entangling</option><option value="hea">Hardware-efficient</option></select></label>
+          <label>Layers <input name="layers" type="number" value="3" min="1" max="8"></label>
+          <label>Qubits <input name="num_qubits" type="number" value="2" min="2" max="6"></label>
+          <label>Epochs <input name="epochs" type="number" value="40" min="1" max="200"></label>
+          <label>LR <input name="lr" type="number" value="0.1" step="any" min="0.001" max="2"></label>
+          <button type="submit" class="primary">Train</button>
+        </form>
+        <div class="tiles" id="pipe-tiles"></div>
+        <div class="card" id="loss-card"></div>
+        <div class="card" id="acc-card"></div>
+        <div class="card" id="map-card"></div>
+      </div>
+
+      <div class="tab" data-panel="export" hidden>
+        <div class="card">
+          <div class="card-head"><h3>OpenQASM 3</h3><button type="button" class="ghost" data-copy="qasm-out">Copy</button></div>
+          <pre class="code" id="qasm-out"></pre>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Python</h3><button type="button" class="ghost" data-copy="py-out">Copy</button></div>
+          <pre class="code" id="py-out"></pre>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Import OpenQASM 3</h3></div>
+          <textarea id="qasm-in" rows="8" spellcheck="false" placeholder="OPENQASM 3.0;"></textarea>
+          <div class="row-end"><button type="button" class="primary" id="import">Load program</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

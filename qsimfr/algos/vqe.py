@@ -232,7 +232,7 @@ class AdaptVQE:
             ops.append(pick)
             x0 = np.append(theta, 0.0)
             kern = self._kernel(ops, lambda: expval(H))
-            res = minimize(lambda x: float(kern(x)), x0, jac=lambda x: kern.jacobian(x)["theta"][0],
+            res = minimize(lambda x, k=kern: float(k(x)), x0, jac=lambda x, k=kern: k.jacobian(x)["theta"][0],
                            method=self.optimizer, maxiter=self.maxiter)
             theta = np.asarray(res.x, dtype=float)
             new_energy = float(kern(theta))

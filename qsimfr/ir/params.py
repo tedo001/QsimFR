@@ -514,7 +514,7 @@ class Atan2(_Binary):
     def evaluate(self, bindings=None, backend=None):
         xp = _xp(backend)
         y, x = self.a.evaluate(bindings, backend), self.b.evaluate(bindings, backend)
-        fn = getattr(xp, "arctan2", None) or getattr(xp, "atan2")
+        fn = getattr(xp, "arctan2", None) or xp.atan2
         return fn(y, x)
 
     def diff(self, p):

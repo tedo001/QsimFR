@@ -63,7 +63,7 @@ def test_analytic_derivative_and_shift_rule(name, rng):
         obs = haar_unitary(g.dim, rng)
         obs = obs + obs.conj().T
 
-        def f(vals):
+        def f(vals, psi=psi, obs=obs):
             v = g.matrix(vals) @ psi
             return float(np.real(v.conj() @ obs @ v))
 

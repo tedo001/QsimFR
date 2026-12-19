@@ -69,7 +69,7 @@ def test_thermal_relaxation_rates():
 @pytest.mark.parametrize("ch", CHANNELS[:8], ids=lambda c: c.name)
 def test_trace_is_preserved_in_noisy_simulation(ch):
     nm = NoiseModel()
-    nm.add_gate_error(ch, None if ch.num_qubits == 1 else None)
+    nm.add_gate_error(ch, None)
     nm.add_relaxation(40e-6, 50e-6, range(4))
     nm.add_readout_error(ReadoutError(0.02, 0.05), range(4))
     qc = random_circuit(4, 30, seed=2)

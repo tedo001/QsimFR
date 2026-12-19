@@ -19,7 +19,17 @@ from typing import Sequence
 
 import numpy as np
 
-from ..circuit import Barrier, Delay, GateOp, IfElse, Instruction, Layout, Measurement, QCircuit, Reset
+from ..circuit import (
+    Barrier,
+    Delay,
+    GateOp,
+    IfElse,
+    Instruction,
+    Layout,
+    Measurement,
+    QCircuit,
+    Reset,
+)
 from ..gates import get_gate
 from .coupling import CouplingMap
 

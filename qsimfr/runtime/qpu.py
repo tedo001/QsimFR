@@ -282,8 +282,9 @@ def serve_rest(backend, host: str = "127.0.0.1", port: int = 0, token: str | Non
 
 def serve_grpc(backend, address: str = "127.0.0.1:0"):
     """Serve ``backend`` over gRPC; returns ``(server, bound_address)``."""
-    import grpc
     from concurrent.futures import ThreadPoolExecutor
+
+    import grpc
 
     def target(req, ctx):
         return backend.describe()

@@ -47,8 +47,7 @@ __all__ = [
     "QSVM",
     "meyer_wallach", "entangling_capability", "expressibility", "gradient_variance", "barren_plateau_scan",
     "BarrenPlateauResult", "ExpressibilityResult",
-    *_LAZY,
-]
+] + list(_LAZY)
 
 
 def __getattr__(name):

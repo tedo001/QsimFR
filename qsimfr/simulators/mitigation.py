@@ -180,10 +180,10 @@ def exponential_extrapolate(scales: Sequence[float], values: Sequence[float],
     def model(x, a, b, c):
         return a + b * np.exp(-c * x)
 
-    slope, intercept = np.polyfit(s, v, 1)
+    _, intercept = np.polyfit(s, v, 1)
     p0 = (v[-1], v[0] - v[-1] if v[0] != v[-1] else 1e-3, 0.5)
     try:
-        (a, b, c), _ = curve_fit(model, s, v, p0=p0, maxfev=20000)
+        (a, b, _), _ = curve_fit(model, s, v, p0=p0, maxfev=20000)
     except RuntimeError:
         return float(intercept)
     return float(a + b)

@@ -190,7 +190,7 @@ class Observable:
         return Observable({k: -v for k, v in self.terms.items()})
 
     def __sub__(self, other):
-        return self + (-other if isinstance(other, Observable) else -other)
+        return self + (-other)
 
     def __rsub__(self, other):
         return (-self) + other

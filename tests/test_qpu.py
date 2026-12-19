@@ -4,6 +4,7 @@ import pytest
 from qsimfr import QCircuit, X, Z, expval, probs, state, to_openqasm3
 from qsimfr.ir.measurements import BitCounts, counts, sample
 from qsimfr.runtime import (
+    BudgetExceededError,
     DeviceCalibration,
     HybridExecutor,
     JobQueue,
@@ -142,7 +143,7 @@ def test_shot_budget_and_weighted_allocation():
     assert budget.used == 3000
     shots_per_group = sorted(n for _, n in budget.history)
     assert shots_per_group[-1] > shots_per_group[0]
-    with pytest.raises(Exception):
+    with pytest.raises(BudgetExceededError):
         HybridExecutor(get_device("qpu.mock", shots=1000, budget=ShotBudget(total=1500))).run(qc, expval(obs))
 
 

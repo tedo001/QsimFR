@@ -22,7 +22,15 @@ from ..circuit import (
     QCircuit,
     Reset,
 )
-from ..gates import CompositeGate, ControlledGate, InverseGate, PowerGate, QGate, UnitaryGate, get_gate
+from ..gates import (
+    CompositeGate,
+    ControlledGate,
+    InverseGate,
+    PowerGate,
+    QGate,
+    UnitaryGate,
+    get_gate,
+)
 from ..params import Param, ParamExpr, _add, _div, _func, _mul, _neg, _pow, arctan2, as_expr
 from ..pulse import Calibration, parse_frames, parse_schedule
 from .lexer import QASM3ParseError, Token, tokenize

@@ -64,7 +64,7 @@ def test_batched_kernel_arguments():
     k = qkernel(ansatz, num_qubits=2, batch_args=("x",))
     xs = np.random.default_rng(0).uniform(-1, 1, (7, 2))
     w = np.array([0.2, -0.5])
-    a, b, p = k(xs, w)
+    a, _, p = k(xs, w)
     assert a.shape == (7,) and p.shape == (7, 2)
     for i in range(7):
         assert a[i] == pytest.approx(_dense(xs[i], w)[0])

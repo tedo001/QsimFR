@@ -3,7 +3,12 @@ import pytest
 
 from qsimfr import Hermitian, Param, QCircuit, X, Y, Z, expval, state
 from qsimfr.ir.measurements import BitCounts, counts, density_matrix, sample, var
-from qsimfr.simulators import DensityMatrixSimulator, StatevectorSimulator, compile_circuit, partial_trace
+from qsimfr.simulators import (
+    DensityMatrixSimulator,
+    StatevectorSimulator,
+    compile_circuit,
+    partial_trace,
+)
 from qsimfr.simulators._engine import BranchLimitError
 
 from ._util import haar_unitary, random_circuit

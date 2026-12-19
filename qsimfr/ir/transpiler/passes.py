@@ -23,7 +23,14 @@ from ..gates import (
 from ..params import ParamExpr, as_expr
 from .coupling import CouplingMap
 from .routing import TranspilerError, apply_routing, sabre_layout
-from .synthesis import _kron_factor, kak_decompose, one_qubit_ops, ops_unitary, synthesize_unitary, two_qubit_ops
+from .synthesis import (
+    _kron_factor,
+    kak_decompose,
+    one_qubit_ops,
+    ops_unitary,
+    synthesize_unitary,
+    two_qubit_ops,
+)
 
 __all__ = [
     "Target",

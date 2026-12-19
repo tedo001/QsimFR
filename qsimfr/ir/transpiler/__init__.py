@@ -31,7 +31,13 @@ from .passes import (
     Unroll,
 )
 from .routing import TranspilerError, sabre_layout, sabre_route
-from .synthesis import kak_decompose, num_cx_required, one_qubit_ops, synthesize_unitary, two_qubit_ops
+from .synthesis import (
+    kak_decompose,
+    num_cx_required,
+    one_qubit_ops,
+    synthesize_unitary,
+    two_qubit_ops,
+)
 
 __all__ = [
     "transpile",

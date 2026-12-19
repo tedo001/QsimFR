@@ -24,7 +24,13 @@ from qsimfr.algos import (
     minimize,
     qubit_pool,
 )
-from qsimfr.nn import UCCSD, HardwareEfficientAnsatz, IQPEncoding, StronglyEntanglingLayers, ZZFeatureMap
+from qsimfr.nn import (
+    UCCSD,
+    HardwareEfficientAnsatz,
+    IQPEncoding,
+    StronglyEntanglingLayers,
+    ZZFeatureMap,
+)
 
 H2 = h2_minimal_basis()
 H2_QUBIT = H2.qubit_hamiltonian()

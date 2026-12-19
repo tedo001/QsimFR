@@ -254,3 +254,23 @@ def test_too_large_circuit_is_rejected():
 def test_target_basis_properties():
     t = Target(coupling_map=CouplingMap.grid(2, 2), basis_gates=("rz", "sx", "x", "iswap"))
     assert t.two_qubit_gate == "iswap" and t.one_qubit_basis == "zsx" and t.num_qubits == 4
+
+
+@pytest.mark.parametrize("factory", [lambda: CouplingMap.linear(5), lambda: CouplingMap.grid(3, 4),
+                                     lambda: CouplingMap.heavy_hex(1, 1), lambda: CouplingMap.heavy_hex(2, 2),
+                                     lambda: CouplingMap.ring(7)])
+def test_layout_is_complete_and_distinct(factory):
+    cm = factory()
+    pos = cm.layout()
+    assert sorted(pos) == list(range(cm.num_qubits))
+    pts = {tuple(np.round(p, 6)) for p in pos.values()}
+    assert len(pts) == cm.num_qubits
+
+
+@pytest.mark.parametrize("factory", [lambda: CouplingMap.linear(6), lambda: CouplingMap.grid(3, 3),
+                                     lambda: CouplingMap.heavy_hex(1, 2), lambda: CouplingMap.heavy_hex(2, 1)])
+def test_lattice_layouts_draw_unit_edges(factory):
+    cm = factory()
+    pos = cm.layout()
+    for a, b in cm.edges:
+        assert np.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1]) == pytest.approx(1.0)

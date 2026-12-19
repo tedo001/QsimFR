@@ -23,6 +23,7 @@ class CouplingMap:
         for a, b in edges:
             self.add_edge(int(a), int(b))
         self._dist: np.ndarray | None = None
+        self._positions: dict[int, tuple[float, float]] | None = None
 
     # ---- construction --------------------------------------------------------
     def add_edge(self, a: int, b: int) -> None:
@@ -37,9 +38,14 @@ class CouplingMap:
         self._adj[b].add(a)
         self._dist = None
 
+    def _with_positions(self, pos: dict[int, tuple[float, float]]) -> "CouplingMap":
+        self._positions = {int(k): (float(x), float(y)) for k, (x, y) in pos.items()}
+        return self
+
     @classmethod
     def linear(cls, n: int) -> "CouplingMap":
-        return cls(n, [(i, i + 1) for i in range(n - 1)], name=f"linear-{n}")
+        cm = cls(n, [(i, i + 1) for i in range(n - 1)], name=f"linear-{n}")
+        return cm._with_positions({i: (i, 0) for i in range(n)})
 
     @classmethod
     def ring(cls, n: int) -> "CouplingMap":
@@ -59,7 +65,8 @@ class CouplingMap:
                     edges.append((q, q + 1))
                 if r + 1 < rows:
                     edges.append((q, q + cols))
-        return cls(rows * cols, edges, name=f"grid-{rows}x{cols}")
+        cm = cls(rows * cols, edges, name=f"grid-{rows}x{cols}")
+        return cm._with_positions({r * cols + c: (c, r) for r in range(rows) for c in range(cols)})
 
     @classmethod
     def heavy_hex(cls, rows: int = 1, cols: int = 2) -> "CouplingMap":
@@ -92,12 +99,14 @@ class CouplingMap:
         index = {v: k for k, v in enumerate(order)}
         n = len(order)
         out_edges = []
+        pos = {index[v]: (2.0 * v[1], 2.0 * v[0]) for v in order}
         for a, b in sorted(edges):
             mid = n
             n += 1
             out_edges.append((index[a], mid))
             out_edges.append((mid, index[b]))
-        return cls(n, out_edges, name=f"heavy-hex-{rows}x{cols}")
+            pos[mid] = (float(a[1] + b[1]), float(a[0] + b[0]))
+        return cls(n, out_edges, name=f"heavy-hex-{rows}x{cols}")._with_positions(pos)
 
     @classmethod
     def from_name(cls, name: str, n: int | None = None) -> "CouplingMap":
@@ -184,6 +193,15 @@ class CouplingMap:
         idx = {q: i for i, q in enumerate(qubits)}
         return CouplingMap(len(qubits), [(idx[a], idx[b]) for a, b in self.edges if a in idx and b in idx],
                            directed=self.directed, name=f"{self.name}-sub")
+
+    def layout(self) -> dict[int, tuple[float, float]]:
+        """2-D drawing coordinates: the lattice positions of generated topologies,
+        otherwise points on a circle."""
+        if self._positions is not None and len(self._positions) == self.num_qubits:
+            return dict(self._positions)
+        n = max(self.num_qubits, 1)
+        return {q: (float(np.cos(2 * np.pi * q / n)), float(np.sin(2 * np.pi * q / n)))
+                for q in range(self.num_qubits)}
 
     def to_dict(self) -> dict:
         return {"num_qubits": self.num_qubits, "edges": [list(e) for e in self.edges],

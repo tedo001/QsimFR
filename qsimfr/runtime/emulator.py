@@ -19,6 +19,7 @@ into a :class:`~qsimfr.ir.transpiler.Target` and a
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 import uuid
@@ -40,6 +41,16 @@ from ..simulators.statevector import StatevectorSimulator
 from .jobs import JobStatus
 
 __all__ = ["DeviceCalibration", "NoisyHardwareEmulator", "EmulatorResult", "MockQPUBackend"]
+
+
+def _finite_or_none(v) -> float | None:
+    """Serialise a coherence time; an ideal (infinite) one becomes ``null`` so the JSON stays standard."""
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
+def _none_to_inf(v) -> float:
+    return math.inf if v is None else float(v)
 
 
 @dataclass
@@ -137,7 +148,7 @@ class DeviceCalibration:
 
     def to_dict(self) -> dict:
         return {"name": self.name, "coupling_map": self.coupling_map.to_dict(), "basis_gates": list(self.basis_gates),
-                "t1": list(map(float, self.t1)), "t2": list(map(float, self.t2)),
+                "t1": [_finite_or_none(v) for v in self.t1], "t2": [_finite_or_none(v) for v in self.t2],
                 "error_1q": list(map(float, self.error_1q)),
                 "error_2q": [[a, b, float(p)] for (a, b), p in self.error_2q.items()],
                 "readout_p01": list(map(float, self.readout_p01)), "readout_p10": list(map(float, self.readout_p10)),
@@ -145,8 +156,8 @@ class DeviceCalibration:
 
     @classmethod
     def from_dict(cls, d: dict) -> "DeviceCalibration":
-        return cls(d["name"], CouplingMap.from_dict(d["coupling_map"]), tuple(d["basis_gates"]), list(d["t1"]),
-                   list(d["t2"]), list(d["error_1q"]), {(a, b): p for a, b, p in d["error_2q"]},
+        return cls(d["name"], CouplingMap.from_dict(d["coupling_map"]), tuple(d["basis_gates"]),
+                   [_none_to_inf(v) for v in d["t1"]], [_none_to_inf(v) for v in d["t2"]], list(d["error_1q"]), {(a, b): p for a, b, p in d["error_2q"]},
                    list(d["readout_p01"]), list(d["readout_p10"]), dict(d["durations"]),
                    d.get("measure_duration", 1e-6), d.get("dt", 0.222e-9))
 

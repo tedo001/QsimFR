@@ -1,3 +1,6 @@
+import json
+import math
+
 import numpy as np
 import pytest
 
@@ -198,3 +201,12 @@ def test_emulator_with_feed_forward():
     cal = DeviceCalibration.synthetic("linear", 3, quality=0.0)
     res = NoisyHardwareEmulator(cal, seed=3).run(to_openqasm3(qc), 4000)
     assert set(res.counts) == {"00", "11"}
+
+
+def test_ideal_calibration_is_strict_json():
+    cal = DeviceCalibration.synthetic("linear", 3, quality=0.0)
+    assert all(math.isinf(t) for t in cal.t1)
+    doc = json.loads(json.dumps(cal.to_dict(), allow_nan=False))
+    assert doc["t1"] == [None, None, None]
+    back = DeviceCalibration.from_dict(doc)
+    assert all(math.isinf(t) for t in back.t1 + back.t2)

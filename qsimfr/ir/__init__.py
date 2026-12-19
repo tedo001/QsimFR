@@ -16,6 +16,7 @@ from .circuit import (
     QuantumRegister,
     Reset,
 )
+from .fermion import FermionOperator, jordan_wigner, molecular_hamiltonian
 from .gates import (
     GATES,
     CompositeGate,
@@ -77,4 +78,5 @@ __all__ = [
     "MeasurementProcess", "ExpVal", "Var", "Probs", "Sample", "Counts", "BitCounts", "State", "DensityMatrix",
     "expval", "var", "probs", "sample", "counts", "state", "density_matrix",
     "to_openqasm3", "from_openqasm3", "QASM3ParseError",
+    "FermionOperator", "jordan_wigner", "molecular_hamiltonian",
 ]

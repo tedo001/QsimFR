@@ -281,31 +281,73 @@ torch when the inputs are tensors.
 
 ## 5. Neural-network layer — `qsimfr.nn`
 
-* **Templates:** `AngleEncoding`, `AmplitudeEncoding` (exact state
-  preparation via uniformly controlled rotations), `IQPEncoding`,
-  `ZZFeatureMap`, `HardwareEfficientAnsatz`, `StronglyEntanglingLayers`,
-  `QCNNLayer` (convolution + pooling) and `UCCSD` (Jordan–Wigner Pauli
-  exponentials).
-* **`HybridQNNLayer`:** a `torch.nn.Module` that owns trainable weights. It
-  maps a `(batch, features)` tensor to expectation values and backpropagates
-  through the chosen gradient engine.
+* **Templates** are small callables that append gates to a circuit and
+  accept numbers, arrays or symbolic parameters, so they work inside
+  `@qkernel` and stay differentiable:
+  * encodings: `AngleEncoding`, `AmplitudeEncoding`, `IQPEncoding`,
+    `ZZFeatureMap`;
+  * ansätze: `HardwareEfficientAnsatz`, `StronglyEntanglingLayers`,
+    `QCNNLayer`/`QCNN` (shared convolution + pooling stages) and `UCCSD`.
+* **`AmplitudeEncoding`** is exact state preparation. A tree of uniformly
+  controlled RY rotations has angles `2 atan2(||right||, ||left||)` per block,
+  so normalisation is implicit and symbolic inputs remain differentiable.
+  Complex inputs add a tree of uniformly controlled RZ phases. Multiplexors
+  use the recursive split `UC(a) = UC(mean) · CX · UC(diff) · CX`.
+* **`UCCSD`** builds spin-conserving excitations from a Hartree–Fock
+  reference. Each generator `K = i (T − T†)` is mapped with Jordan–Wigner
+  (`qsimfr.ir.fermion`). Its Pauli terms commute, so `exp(−iθK)` is an exact
+  product of Pauli exponentials.
+* **`HybridQNNLayer`** is a `torch.nn.Module` that owns the trainable
+  weights:
+  * it maps `(batch, features)` to the concatenated outputs of the
+    circuit's measurements;
+  * it backpropagates natively on simulators, or through the adjoint,
+    parameter-shift or SPSA engine on other targets;
+  * inputs are cast to `float64` internally and outputs back to the input
+    dtype.
 
 ## 6. Algorithms — `qsimfr.algos`
 
-* **`VQE`:** ADAPT-style growth from an operator pool, ranked by commutator
-  gradients.
-* **`QAOA`:** for weighted Max-Cut and general Ising problems.
+* **Optimisers:**
+  * `minimize` wraps SciPy methods;
+  * built-in Adam, gradient descent and SPSA for shot-noisy objectives.
+* **Chemistry and VQE:**
+  * `ElectronicProblem` turns spatial-orbital integrals into
+    Jordan–Wigner Hamiltonians;
+  * `h2_minimal_basis()` is the reference two-electron problem;
+  * `VQE` minimises `⟨H⟩` over any template or ansatz function, with
+    gradients from the executor.
+* **`AdaptVQE`** grows the ansatz from a fermionic or qubit-excitation pool:
+  * it picks the generator with the largest `|⟨i[G, H]⟩|`;
+  * it re-optimises all angles with warm starts;
+  * it stops on a gradient or energy tolerance.
+* **`QAOA`:**
+  * works on any diagonal cost Hamiltonian (`maxcut_hamiltonian`), with
+    an X or custom mixer;
+  * starts from linear-ramp initial angles;
+  * reports the approximation ratio against brute-force optima for small
+    problems.
 * **Kernels:**
-  * `QSVM` — a kernel SVM solved with SMO;
-  * fidelity and projected quantum kernels;
-  * `TrainableQuantumKernel` — optimizes kernel-target alignment.
-* **Hybrid models:** `HybridQGAN`, `QuantumTransferLearning` and `QRL`
-  (REINFORCE policy gradient with a quantum policy).
+  * `FidelityQuantumKernel` uses statevectors on exact simulators and the
+    compute–uncompute circuit on shot-based and QPU targets;
+  * `ProjectedQuantumKernel` is a Gaussian on single-qubit Bloch vectors;
+  * `TrainableQuantumKernel` maximises kernel-target alignment by
+    backprop;
+  * `QSVM` is a C-SVM solved by SMO with maximal-violating-pair working
+    sets.
+* **Hybrid models:**
+  * `HybridQGAN`: a Born-machine generator against an MLP discriminator,
+    with exact-expectation or minibatch training;
+  * `QuantumTransferLearning`: a frozen feature extractor plus a dressed
+    quantum circuit;
+  * `QuantumPolicy` + `REINFORCE`, with the dependency-free `ChainWalk` and
+    `GridWorld` environments.
 * **`diagnostics`:**
-  * barren-plateau gradient variance versus qubit count;
-  * expressibility as the KL divergence between the circuit's fidelity
-    distribution and the Haar distribution;
-  * Meyer–Wallach entangling capability.
+  * `barren_plateau_scan`: gradient variance versus qubit count, with an
+    exponential decay fit, for global or local costs;
+  * `expressibility`: KL divergence of the fidelity distribution from the
+    Haar distribution `(N−1)(1−F)^(N−2)`;
+  * `entangling_capability`: mean Meyer–Wallach `Q`.
 
 ## 7. Studio — `qsimfr.studio`
 

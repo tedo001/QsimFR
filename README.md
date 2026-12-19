@@ -7,6 +7,39 @@ QPU bridge built on open standards, and a browser studio.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
+## A researcher's view
+
+### In the studio
+
+Compose a circuit, bind parameters with sliders, and read off Bloch vectors,
+amplitudes and expectation values:
+
+![Studio: circuit composer and state view](docs/images/studio-state.png)
+
+Switch the target to an emulated heavy-hex QPU to see the routed, basis-translated
+program, the qubits it used on the coupling graph, and its schedule length:
+
+![Studio: emulated QPU with coupling graph and compiled program](docs/images/studio-emulated-qpu.png)
+
+Compare sampled counts from the noisy device with the ideal distribution:
+
+![Studio: measurement histogram with Hellinger fidelity](docs/images/studio-histogram.png)
+
+Train a hybrid classical–quantum classifier and check whether an ansatz is
+trainable before committing to it:
+
+![Studio: hybrid pipeline training and decision map](docs/images/studio-hybrid-pipeline.png)
+
+![Studio: barren-plateau and expressibility diagnostics](docs/images/studio-diagnostics.png)
+
+### From the SDK
+
+The same work as a script ([`examples/researcher_workflow.py`](examples/researcher_workflow.py)):
+VQE for H₂, QAOA for MaxCut and a Bell pair on the emulated QPU. The output
+shown is from a real run.
+
+![SDK: researcher workflow script and its output](docs/images/sdk-session.png)
+
 ## Install
 
 ```bash

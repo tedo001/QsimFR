@@ -1,0 +1,371 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{QsimFR: A Unified Open-Source Framework for Hybrid Classical--Quantum Machine Learning, Simulation and QPU Execution}
+
+\author{
+\IEEEauthorblockN{Durgamani S}
+\IEEEauthorblockA{\textit{[Department]} \\\relax
+\textit{[College / University]}\\\relax
+[City], [Country] \\\relax
+durgamani.d.e.c.e.50@gmail.com}
+\and
+\IEEEauthorblockN{Nishanandhini}
+\IEEEauthorblockA{\textit{Assistant Professor and Project Mentor} \\\relax
+\textit{[Department], [College / University]}\\\relax
+[City], [Country] \\\relax
+[email]}
+}
+
+\maketitle
+
+\begin{abstract}
+Research in quantum machine learning usually spans several disconnected tools: one
+library to build circuits, another to simulate them, a third to compute gradients, a
+separate compiler for a device topology, and ad hoc scripts to submit jobs to quantum
+hardware. Each boundary costs conversion code and hides errors. This paper presents
+QsimFR, an open-source Python framework that places a single intermediate
+representation (IR) beneath state-vector and density-matrix simulators, four gradient
+engines, a PyTorch layer, a topology-aware transpiler, an OpenQASM~3 compiler, a
+hardware runtime with open REST/gRPC transports, and a browser-based researcher studio.
+A circuit written once can be differentiated on a CPU or GPU, routed for a coupling
+map, and submitted to any endpoint that accepts OpenQASM~3. The library has about
+15{,}500 lines of source and 400 automated tests. Gradients from the adjoint,
+parameter-shift and backpropagation engines agree to within $1.6\times10^{-15}$; every
+routed circuit uses only coupling-map edges and keeps its output distribution to a
+total variation distance below $10^{-13}$; OpenQASM~3 export and import round-trip
+losslessly at about 25{,}000 operations per second. On application workloads, VQE
+reproduces the exact H$_2$ ground-state energy to $2.2\times10^{-15}$~Ha, and depth-3
+QAOA reaches an approximation ratio of 0.973 on a six-node MaxCut instance.
+\end{abstract}
+
+\begin{IEEEkeywords}
+quantum computing, quantum machine learning, hybrid algorithms, quantum circuit
+simulation, OpenQASM~3, automatic differentiation, transpilation, open-source software
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+Near-term quantum processors have tens to hundreds of noisy qubits and no error
+correction~\cite{preskill2018}. Algorithms for this regime are hybrid: a classical
+optimizer tunes the parameters of a short quantum circuit, as in the variational quantum
+eigensolver (VQE)~\cite{peruzzo2014}, the quantum approximate optimization algorithm
+(QAOA)~\cite{farhi2014} and quantum kernel methods~\cite{havlicek2019,schuld2019kernel}.
+A researcher who studies these methods needs, in one loop, a circuit model, an
+accurate simulator, analytic gradients, a noise model, a compiler that respects the
+connectivity of a target device, and a way to run on hardware.
+
+In practice these pieces come from different packages with different qubit-ordering
+conventions, parameter types and file formats. Moving a trained model from a
+simulator to a device often means rewriting it. QsimFR (Quantum Simulation Framework)
+removes those boundaries. Its contributions are:
+\begin{enumerate}
+\item a single IR with symbolic parameters that every other layer consumes directly,
+with a lossless OpenQASM~3~\cite{cross2022} emitter and parser;
+\item batched state-vector and density-matrix simulators with Kraus noise channels,
+zero-noise extrapolation and probabilistic error cancellation;
+\item four interchangeable gradient engines (adjoint, parameter-shift, SPSA and finite
+differences) plus native PyTorch~\cite{paszke2019} backpropagation behind one
+\texttt{torch.nn.Module};
+\item a hybrid runtime that dispatches the same kernel to simulators, a calibrated
+hardware emulator, or a remote QPU through open REST and gRPC transports;
+\item a browser studio in which a researcher composes circuits, inspects results,
+compiles for a topology, and trains hybrid models without writing code.
+\end{enumerate}
+QsimFR is released under the Apache~2.0 license and depends only on open-source
+software and open standards.
+
+%=====================================================================
+\section{Related Work}
+%=====================================================================
+Several open-source research tools address parts of this workflow. QuTiP~\cite{qutip}
+focuses on open-system dynamics with master equations. Qulacs~\cite{qulacs} provides a
+fast compiled state-vector simulator. TorchQuantum~\cite{torchquantum} embeds circuit
+simulation in PyTorch for noise-adaptive architecture search. BQSKit~\cite{bqskit}
+targets numerical circuit synthesis and compilation. QsimFR differs in scope rather
+than in any single algorithm: it joins simulation, differentiation, compilation and
+hardware submission over one IR, and adds an interactive studio on top.
+
+On the algorithmic side, QsimFR implements known methods: the parameter-shift rule
+~\cite{mitarai2018,schuld2019grad}, adjoint differentiation~\cite{jones2020},
+SPSA~\cite{spall1992}, SABRE-style qubit routing~\cite{li2019sabre}, UCCSD~\cite{romero2019}
+and ADAPT-VQE~\cite{grimsley2019}, zero-noise extrapolation and probabilistic error
+cancellation~\cite{temme2017}, expressibility~\cite{sim2019} and barren-plateau
+analysis~\cite{mcclean2018,cerezo2021}.
+
+%=====================================================================
+\section{System Architecture}
+%=====================================================================
+Fig.~\ref{fig:arch} shows the six layers. Dependencies point only downward: the IR
+needs nothing but NumPy and SciPy, and PyTorch is imported lazily wherever it is used.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig1_architecture.png}
+\caption{QsimFR layered architecture. Every layer consumes the same circuit IR. Solid
+blue boxes mark the main integration points (the PyTorch layer, the hybrid executor and
+the OpenQASM~3 compiler); dashed blue boxes are the four device back ends.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Intermediate representation}
+A \texttt{QCircuit} is an ordered list of gate, measurement, reset and classically
+conditioned operations on $n$ qubits. Qubit~0 is the most significant bit, so an
+$n$-qubit state is stored as a tensor of shape $(B,2,\ldots,2)$ whose axis $q{+}1$ is
+qubit~$q$ and whose leading axis $B$ holds a batch of parameter settings. Gate angles
+are \texttt{Param} symbols or expression trees built from them; constants are folded at
+construction, NumPy universal functions stay symbolic, and every node supports
+evaluation, symbolic differentiation and substitution. Observables are sums of Pauli
+words, and a Jordan--Wigner map turns fermionic operators into them.
+
+\subsection{OpenQASM 3 compiler}
+The emitter writes gates, measurements, mid-circuit resets, classical registers,
+\texttt{if} statements and symbolic angles. Exact multiples of $\pi$ are printed as
+fractions. A hand-written recursive-descent parser reads the same subset back, so
+\texttt{parse(emit(c))} reproduces $c$ exactly, including its free parameters. This
+textual form is also the wire format for hardware jobs.
+
+\subsection{Simulators}
+The state-vector engine applies each gate by contracting its $2^k\times2^k$ matrix
+with the $k$ target axes of the state tensor. Parameter broadcasting evaluates a whole
+batch in one pass. The density-matrix engine applies the same contraction from both
+sides and supports depolarizing, amplitude- and phase-damping, thermal-relaxation and
+readout channels in Kraus form. A \texttt{NoiseModel} attaches channels to gate types
+and qubits.
+
+\subsection{Differentiation}
+For an expectation value $f(\boldsymbol\theta)=\langle\psi(\boldsymbol\theta)|H|
+\psi(\boldsymbol\theta)\rangle$, QsimFR offers:
+\begin{itemize}
+\item \emph{adjoint}: one forward pass and one reverse sweep give all partial
+derivatives exactly;
+\item \emph{parameter-shift}: for a gate $e^{-i\theta G/2}$ with $G^2=I$,
+$\partial_\theta f=\tfrac12[f(\theta+\tfrac\pi2)-f(\theta-\tfrac\pi2)]$, which is also
+valid on hardware;
+\item \emph{SPSA}: two evaluations per step, for noisy or shot-based settings;
+\item \emph{finite differences} as a reference.
+\end{itemize}
+Chain rules through symbolic parameter expressions are applied automatically. A
+\texttt{torch.autograd.Function} exposes any engine to PyTorch, and with the torch
+backend the simulator itself is differentiable by backpropagation.
+
+\subsection{Transpiler}
+A preset pass manager unrolls the circuit, cancels inverse pairs and merges
+rotations, optionally re-synthesises two-qubit blocks by KAK decomposition, then
+chooses a layout and inserts SWAP gates with SABRE-style routing~\cite{li2019sabre},
+which scores candidates over the front layer and a look-ahead window and adds a decay
+penalty on recently moved qubits. Several seeded trials are run and the best is kept.
+Finally the circuit is translated to the target basis, two-qubit gate direction is
+fixed for directed couplers, and single-qubit runs are re-synthesised. Coupling maps for linear, ring, grid
+and heavy-hex lattices carry drawable coordinates, which the studio uses to show the
+mapped circuit on the device graph.
+
+\subsection{Runtime and QPU bridge}
+A Python function decorated with \texttt{@qkernel} builds a circuit; a
+\texttt{HybridExecutor} runs it on a named device and evaluates several measurements
+in one call. Four device types are provided: \texttt{sim.statevector},
+\texttt{sim.density}, \texttt{qpu.mock}, which emulates a device from per-qubit
+$T_1$, $T_2$, gate-error and readout calibration data, and \texttt{qpu.openqasm},
+which compiles to the target's coupling map and basis, sends OpenQASM~3 over REST or
+gRPC, and polls the job. Shot budgets, a job queue and readout-error mitigation by
+constrained inversion complete the runtime.
+
+\subsection{Researcher studio}
+The studio is a FastAPI application with a plain HTML/JavaScript front end
+(Fig.~\ref{fig:studio}). It offers a click-to-place circuit composer, parameter sliders,
+probability and expectation charts with table views, topology and routing views,
+expressibility and barren-plateau diagnostics, an end-to-end hybrid training pipeline,
+and export to OpenQASM~3, JSON or a runnable Python script. The same server also
+implements the open QPU job protocol, so it can act as a local endpoint for testing
+the \texttt{qpu.openqasm} transport.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{studio-state.png}\\[2pt]
+\includegraphics[width=\columnwidth]{sdk-session.png}
+\caption{Top: the researcher studio with a parameterised circuit, its state
+probabilities and expectation values. Bottom: the same workflow scripted with the
+Python SDK.}
+\label{fig:studio}
+\end{figure}
+
+%=====================================================================
+\section{Experimental Evaluation}
+%=====================================================================
+All measurements were taken on a 4-core cloud Linux container with Python~3.13,
+NumPy~2.5, SciPy~1.18 and PyTorch~2.16, running on the CPU. Times are medians of
+repeated wall-clock runs and are indicative only. The benchmark scripts ship with the
+repository and regenerate every number in this section.
+
+\subsection{Correctness}
+The test suite (400 tests, about 32~s) checks each layer against independent
+references. Table~\ref{tab:correct} summarises the tightest checks.
+
+\begin{table}[t]
+\caption{Correctness checks}
+\label{tab:correct}
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Check & Result \\
+\midrule
+State-vector infidelity vs.\ reference, $n\le10$ & $<10^{-15}$ \\
+Density-matrix trace error, $n\le6$, noisy & $<2.5\times10^{-15}$ \\
+Adjoint vs.\ parameter-shift gradient, $n\le6$ & $\le1.1\times10^{-15}$ \\
+Backprop vs.\ adjoint vs.\ shift (torch), $n\le6$ & $\le1.6\times10^{-15}$ \\
+Routed circuits using only coupling edges & 24/24 \\
+Output TVD after routing & $<9\times10^{-14}$ \\
+OpenQASM~3 round trips (9 programs) & lossless \\
+QSVM dual objective vs.\ SLSQP reference & matched \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Simulator performance}
+For a layered circuit with $12n-4$ gates, the state-vector engine takes 0.84~ms at
+$n=2$ and 10.8~ms at $n=12$. Parameter broadcasting amortises the per-call overhead:
+at $n=6$, one circuit costs 2.5~ms, while a batch of 64 costs 4.5~ms in total, or
+$70~\mu$s per circuit, a 36-fold reduction. With depolarizing noise, the
+density-matrix engine runs a six-qubit circuit in 25~ms and keeps the trace exact to
+machine precision while the purity falls from 0.957 at $n=2$ to 0.808 at $n=6$.
+
+\subsection{Gradient engines}
+Table~\ref{tab:grad} lists the cost of a full Jacobian for a two-layer RY/RZ ansatz
+with CX entanglers. At these sizes the vectorised parameter-shift evaluation is
+competitive with the adjoint sweep, and all exact engines agree to machine precision.
+
+\begin{table}[t]
+\caption{Full-Jacobian time (ms), two-layer ansatz}
+\label{tab:grad}
+\centering
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$n$ & Params & Adjoint & Param.-shift & SPSA \\
+\midrule
+2 & 8  & 1.6 & 0.79 & 0.77 \\
+4 & 16 & 5.1 & 2.5  & 2.1 \\
+6 & 24 & 7.5 & 4.7  & 3.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Transpilation}
+Table~\ref{tab:route} reports SWAP counts for eight-qubit circuits on three 16-qubit
+topologies. Higher connectivity reduces routing overhead: the grid needs about half
+the SWAPs of the line. Every compiled circuit was simulated and compared with the
+original; all 24 configurations kept the output distribution intact.
+
+\begin{table}[t]
+\caption{SWAPs inserted for eight-qubit circuits}
+\label{tab:route}
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Circuit & Linear-16 & Grid $4\times4$ & Heavy-hex \\
+\midrule
+QFT-8 (32 two-qubit gates)    & 33 & 16 & 26 \\
+Random-8 (48 two-qubit gates) & 41 & 20 & 34 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Algorithms and diagnostics}
+\emph{VQE.} With a UCCSD ansatz on the minimal-basis H$_2$ Hamiltonian, VQE converges
+to $-1.13728522$~Ha, equal to exact diagonalisation within $2.2\times10^{-15}$~Ha.
+
+\emph{QAOA.} On a six-node, eight-edge MaxCut graph the approximation ratio rises
+with depth from 0.882 ($p=1$) to 0.932 ($p=2$) and 0.973 ($p=3$), and the most likely
+bitstring is an optimal cut. On a six-node ring, $p=3$ finds the optimal cut
+\texttt{010101}.
+
+\emph{Quantum kernels.} A fidelity kernel with a two-repetition ZZ feature map trains
+a QSVM whose dual solution matches an independent SLSQP solver; it reaches 90\%
+training and 91\% test accuracy on a two-feature classification task.
+
+\emph{Hybrid training.} The studio pipeline (angle encoding, two strongly-entangling
+layers, two qubits, linear read-out) trained for 40 epochs on the two-moons dataset
+reaches 86.7\% training and 80.0\% test accuracy.
+
+\emph{Diagnostics.} The expressibility of a three-qubit RY-only circuit, measured as
+the KL divergence of its fidelity distribution from the Haar distribution~\cite{sim2019},
+is 0.585, against 0.039 for three strongly-entangling layers. Fitting
+$\ln\mathrm{Var}[\partial f]$ against $n$ gives a slope of $-0.67$ per qubit for a deep
+hardware-efficient ansatz with a global cost, and $-0.32$ for a shallow ansatz with a
+local cost, reproducing the barren-plateau behaviour of~\cite{mcclean2018,cerezo2021}.
+
+\emph{Emulated hardware.} A Bell circuit run for 4000 shots on the heavy-hex hardware
+emulator gives $\langle Z_0Z_1\rangle=0.921$ with counts
+\{00:~1978, 01:~75, 10:~96, 11:~1851\}, showing the effect of the calibrated gate and
+read-out errors.
+
+%=====================================================================
+\section{Discussion and Limitations}
+%=====================================================================
+QsimFR favours clarity and a single code path over raw speed. The simulators are
+pure NumPy or PyTorch, so they are slower than compiled engines for wide circuits, and
+dense state vectors limit practical width to roughly 25--30 qubits. Tensor-network
+and GPU-specific kernels are natural extensions. The OpenQASM~3 support covers the
+gate-level subset used by the framework, not the full language. Finally, the QPU
+bridge has been exercised against the emulator and the studio's own endpoint;
+validation on physical hardware with an open interface is the next step.
+
+%=====================================================================
+\section{Conclusion}
+%=====================================================================
+QsimFR shows that a single intermediate representation can carry a hybrid
+quantum--classical model from symbolic definition through simulation,
+differentiation, compilation and hardware submission without conversion code. Its
+gradient engines agree to machine precision, its compiler preserves circuit
+semantics on constrained topologies, and its studio makes the full workflow
+accessible to researchers who prefer not to script. The code, tests, benchmarks and
+documentation are publicly available at \url{https://github.com/tedo001/QsimFR}.
+
+%=====================================================================
+\section*{Acknowledgment}
+%=====================================================================
+The author gratefully acknowledges Nishanandhini, Assistant Professor, [Department],
+[College / University], for her guidance as project mentor throughout this work.
+Her advice on the scope of the framework, the design of the experiments and the
+presentation of the results shaped this paper.
+
+%=====================================================================
+\begin{thebibliography}{00}
+\bibitem{preskill2018} J. Preskill, ``Quantum computing in the NISQ era and beyond,'' \textit{Quantum}, vol.~2, p.~79, 2018.
+\bibitem{peruzzo2014} A. Peruzzo \textit{et al.}, ``A variational eigenvalue solver on a photonic quantum processor,'' \textit{Nat. Commun.}, vol.~5, art.~4213, 2014.
+\bibitem{farhi2014} E. Farhi, J. Goldstone, and S. Gutmann, ``A quantum approximate optimization algorithm,'' arXiv:1411.4028, 2014.
+\bibitem{havlicek2019} V. Havl\'{\i}\v{c}ek \textit{et al.}, ``Supervised learning with quantum-enhanced feature spaces,'' \textit{Nature}, vol.~567, pp.~209--212, 2019.
+\bibitem{schuld2019kernel} M. Schuld and N. Killoran, ``Quantum machine learning in feature Hilbert spaces,'' \textit{Phys. Rev. Lett.}, vol.~122, art.~040504, 2019.
+\bibitem{cross2022} A. Cross \textit{et al.}, ``OpenQASM 3: A broader and deeper quantum assembly language,'' \textit{ACM Trans. Quantum Comput.}, vol.~3, no.~3, art.~12, 2022.
+\bibitem{paszke2019} A. Paszke \textit{et al.}, ``PyTorch: An imperative style, high-performance deep learning library,'' in \textit{Proc. NeurIPS}, 2019, pp.~8024--8035.
+\bibitem{qutip} J. R. Johansson, P. D. Nation, and F. Nori, ``QuTiP 2: A Python framework for the dynamics of open quantum systems,'' \textit{Comput. Phys. Commun.}, vol.~184, no.~4, pp.~1234--1240, 2013.
+\bibitem{qulacs} Y. Suzuki \textit{et al.}, ``Qulacs: A fast and versatile quantum circuit simulator for research purpose,'' \textit{Quantum}, vol.~5, p.~559, 2021.
+\bibitem{torchquantum} H. Wang \textit{et al.}, ``QuantumNAS: Noise-adaptive search for robust quantum circuits,'' in \textit{Proc. IEEE HPCA}, 2022, pp.~692--708.
+\bibitem{bqskit} E. Younis, C. C. Iancu, W. Lavrijsen, M. Davis, and E. Smith, ``Berkeley Quantum Synthesis Toolkit (BQSKit) v1,'' Lawrence Berkeley National Laboratory, 2021.
+\bibitem{mitarai2018} K. Mitarai, M. Negoro, M. Kitagawa, and K. Fujii, ``Quantum circuit learning,'' \textit{Phys. Rev. A}, vol.~98, art.~032309, 2018.
+\bibitem{schuld2019grad} M. Schuld, V. Bergholm, C. Gogolin, J. Izaac, and N. Killoran, ``Evaluating analytic gradients on quantum hardware,'' \textit{Phys. Rev. A}, vol.~99, art.~032331, 2019.
+\bibitem{jones2020} T. Jones and J. Gacon, ``Efficient calculation of gradients in classical simulations of variational quantum algorithms,'' arXiv:2009.02823, 2020.
+\bibitem{spall1992} J. C. Spall, ``Multivariate stochastic approximation using a simultaneous perturbation gradient approximation,'' \textit{IEEE Trans. Autom. Control}, vol.~37, no.~3, pp.~332--341, 1992.
+\bibitem{li2019sabre} G. Li, Y. Ding, and Y. Xie, ``Tackling the qubit mapping problem for NISQ-era quantum devices,'' in \textit{Proc. ASPLOS}, 2019, pp.~1001--1014.
+\bibitem{romero2019} J. Romero \textit{et al.}, ``Strategies for quantum computing molecular energies using the unitary coupled cluster ansatz,'' \textit{Quantum Sci. Technol.}, vol.~4, art.~014008, 2019.
+\bibitem{grimsley2019} H. R. Grimsley, S. E. Economou, E. Barnes, and N. J. Mayhall, ``An adaptive variational algorithm for exact molecular simulations on a quantum computer,'' \textit{Nat. Commun.}, vol.~10, art.~3007, 2019.
+\bibitem{temme2017} K. Temme, S. Bravyi, and J. M. Gambetta, ``Error mitigation for short-depth quantum circuits,'' \textit{Phys. Rev. Lett.}, vol.~119, art.~180509, 2017.
+\bibitem{sim2019} S. Sim, P. D. Johnson, and A. Aspuru-Guzik, ``Expressibility and entangling capability of parameterized quantum circuits for hybrid quantum-classical algorithms,'' \textit{Adv. Quantum Technol.}, vol.~2, art.~1900070, 2019.
+\bibitem{mcclean2018} J. R. McClean, S. Boixo, V. N. Smelyanskiy, R. Babbush, and H. Neven, ``Barren plateaus in quantum neural network training landscapes,'' \textit{Nat. Commun.}, vol.~9, art.~4812, 2018.
+\bibitem{cerezo2021} M. Cerezo, A. Sone, T. Volkoff, L. Cincio, and P. J. Coles, ``Cost function dependent barren plateaus in shallow parametrized quantum circuits,'' \textit{Nat. Commun.}, vol.~12, art.~1791, 2021.
+\end{thebibliography}
+
+\end{document}

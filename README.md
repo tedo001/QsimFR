@@ -25,7 +25,7 @@ Python 3.11+ · Apache-2.0 · NumPy/SciPy core with optional PyTorch, FastAPI an
 - [Running on a QPU](#running-on-a-qpu)
 - [Project layout](#project-layout)
 - [Testing and benchmarks](#testing-and-benchmarks)
-- [Documentation](#documentation)
+- [Documentation](#documentation) · [User Manual](docs/USER_MANUAL.md)
 - [License](#license)
 
 ## Features
@@ -260,6 +260,11 @@ size grows. Each script also asserts its own correctness check and writes JSON
 to `benchmarks/results/`. See [benchmarks/README.md](benchmarks/README.md).
 
 ## Documentation
+
+**New to QsimFR? Start with the [User Manual](docs/USER_MANUAL.md).** It
+explains what the framework does, walks through the studio screen by screen,
+gives a runnable example for every SDK feature, and shows how to plan,
+script and report a research study.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) covers the design:
 

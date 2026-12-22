@@ -266,6 +266,10 @@ explains what the framework does, walks through the studio screen by screen,
 gives a runnable example for every SDK feature, and shows how to plan,
 script and report a research study.
 
+**Hybrid QML on Google Colab:** [`notebooks/`](notebooks/README.md) has a
+ready-to-run PyTorch + PennyLane notebook that trains a classical backbone with
+a quantum prediction layer on COCO128, MNIST or the breast-cancer dataset.
+
 [ARCHITECTURE.md](ARCHITECTURE.md) covers the design:
 
 - conventions such as qubit ordering;

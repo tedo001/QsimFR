@@ -35,7 +35,8 @@
 # | Export to `.pt`, ONNX and OpenQASM 3, re-check accuracy with ONNX Runtime | 12 |
 #
 # **Runtime:** choose **Runtime → Change runtime type → T4 GPU**, then
-# **Runtime → Run all**. With the defaults, training takes about 5 minutes on a T4.
+# **Runtime → Run all**. With the defaults, training took 37 minutes on a 4-core CPU;
+# a T4 GPU is much faster.
 
 # %%
 # Install what Colab does not already have.

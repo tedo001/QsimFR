@@ -214,3 +214,47 @@ image ─► CSPDarknet ─► PAFPN neck ─► decoupled anchor-free head
 With an API key, section 11 sends one job of 128 circuits × 1024 shots,
 estimated at 45 s of QPU time. It refuses to submit above `max_qpu_seconds`
 (90 s) or above your remaining time.
+
+### Results
+
+One run with the default settings (YOLOX-M, 640 px, batch 8, 30 epochs, seed 0)
+on a 4-core CPU: 37 minutes of training. The test set is 150 COCO val2017
+photos with 845 objects of the five classes. Neither the pretraining nor the
+fine-tuning saw them.
+
+| Metric (test set) | Value |
+| --- | --- |
+| mAP50 | 0.515 |
+| mAP50-95 | 0.312 |
+| precision / recall (score ≥ 0.25, IoU 0.5) | 0.518 / 0.631 |
+| quantum classifier, recognition accuracy | 0.887 |
+| live inference, presence accuracy (150 photos × 5 classes) | 0.907 |
+| live inference, photos with exactly the right set of classes | 0.627 |
+| ONNX Runtime pipeline, mAP50 | 0.515 (same as PyTorch) |
+
+| Class | Objects | AP50 |
+| --- | --- | --- |
+| person | 545 | 0.718 |
+| car | 91 | 0.547 |
+| chair | 120 | 0.429 |
+| cup | 53 | 0.614 |
+| book | 36 | 0.266 |
+
+Validation mAP50 reached 0.78, but that is on only 26 COCO128 images, which
+were also used to pick the best epoch. The test-set figures are the ones to
+quote.
+
+Quantum stage on the 128 candidate objects of the first 16 test photos:
+
+| Run | mAP50 | Class decisions equal to exact | Mean ⟨Z⟩ error |
+| --- | --- | --- | --- |
+| exact (PennyLane) | 0.386 | 100% | 0 |
+| noisy `FakeTorino` model, 1024 shots | 0.357 | 95.3% | 0.033 |
+
+The trained circuit uses 6 physical qubits on the device model, with depth 38
+and 15 two-qubit gates. Live inference ran at 3 photos/s on the CPU: 319 ms for
+the classical stage and 16 ms for the simulated quantum stage. The exported
+quantum head matches PennyLane to 2.4e-7.
+
+These numbers do not show the circuit beating a classical layer. To measure
+that, untick `USE_QUANTUM` and run again: the stand-in has the same width.

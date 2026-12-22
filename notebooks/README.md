@@ -1,4 +1,13 @@
-# Hybrid quantum machine learning on Google Colab
+# Hybrid quantum machine learning notebooks
+
+Two Google Colab notebooks:
+
+| Notebook | What it does | Open |
+| --- | --- | --- |
+| `hybrid_qml_pennylane.ipynb` | PyTorch + PennyLane hybrid classifier on COCO128, MNIST or breast cancer, simulated | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/hybrid_qml_pennylane.ipynb) |
+| `mnist_qnn_ibm_quantum.ipynb` | Qiskit + PyTorch MNIST classifier, trained on a simulator and tested on an IBM Quantum computer | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/mnist_qnn_ibm_quantum.ipynb) |
+
+## 1. PennyLane hybrid classifier
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/hybrid_qml_pennylane.ipynb)
 
@@ -16,7 +25,7 @@ input ─► classical backbone ─► Linear + BatchNorm ─► tanh·π/2 ─�
 The same code is also a plain Python script,
 [`hybrid_qml_pennylane.py`](hybrid_qml_pennylane.py).
 
-## Datasets
+### Datasets
 
 All three are open datasets that download automatically.
 
@@ -30,7 +39,7 @@ All three are open datasets that download automatically.
 layers and seed 42. Expect small differences on your own run, especially for
 COCO128 with only 26 validation images.
 
-## Run it on Colab
+### Run it on Colab
 
 1. Click **Open in Colab** above.
 2. Optional: **Runtime → Change runtime type → T4 GPU** speeds up the
@@ -41,7 +50,7 @@ COCO128 with only 26 validation images.
 The first cell installs PennyLane. Colab already includes PyTorch,
 torchvision, scikit-learn and matplotlib.
 
-## What the notebook contains
+### What the notebook contains
 
 | Section | Functions |
 | --- | --- |
@@ -54,7 +63,7 @@ torchvision, scikit-learn and matplotlib.
 | 7. Results | `plot_history`, classification report, confusion matrix |
 | 8. Save and predict | saves a checkpoint, reloads it, predicts one sample |
 
-## Settings worth changing
+### Settings worth changing
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -67,7 +76,7 @@ torchvision, scikit-learn and matplotlib.
 For a fair study, run each setting with `quantum=True` and `quantum=False`
 and several seeds, and report both results.
 
-## Run as a script
+### Run as a script
 
 ```bash
 pip install pennylane torch torchvision scikit-learn matplotlib
@@ -79,3 +88,59 @@ QML_DATASET=mnist QML_EPOCHS=5 python hybrid_qml_pennylane.py
 
 `QML_DATASET`, `QML_EPOCHS` and `QML_QUANTUM` (`0` or `1`) override the
 configuration without editing the file.
+
+## 2. MNIST on an IBM Quantum computer
+
+`mnist_qnn_ibm_quantum.ipynb` separates two MNIST digits (default 0 and 1)
+with a small CNN feeding a 4-qubit Qiskit circuit (RY encoding plus
+`RealAmplitudes`, ⟨Z⟩ on each qubit) and a linear read-out. It then:
+
+1. trains on Qiskit's exact simulator (`EstimatorQNN` + `TorchConnector`);
+2. tests on a noisy local model of a real 133-qubit IBM device (`FakeTorino`), no account needed;
+3. tests on real IBM Quantum hardware, if you add an API key.
+
+Training stays on the simulator because each step needs thousands of circuit
+runs for gradients; the device is used where it matters, for testing.
+
+### Built for a 10-minute monthly QPU allowance
+
+- **One job per run.** All 96 test images go in one job as rows of
+  parameter values, so per-job overhead is paid once.
+- **1024 shots per image**, about ±0.03 precision per ⟨Z⟩, enough for a
+  two-class decision.
+- **A budget guard.** The notebook reads your remaining QPU time and refuses
+  to submit if the job's estimate exceeds `max_qpu_seconds` (default 60 s).
+  The default job is estimated at about 35 s.
+- **Charged time is printed** after the job, along with the job ID so results
+  can be downloaded again later at no cost.
+- **Device-calibrated read-out.** 32 of the 96 images are used to refit only
+  the final linear layer on the device's own outputs; the other 64 are scored
+  untouched. This corrects for the chip's noise at no extra QPU cost.
+
+### Running it with your API key
+
+1. Create an API key at <https://quantum.cloud.ibm.com>.
+2. Open the notebook in Colab and choose **Runtime → Run all**.
+3. When section 1b asks for the key, paste it and press Enter. The notebook
+   connects right away and shows your remaining QPU time and the chosen
+   device. The hardware test then runs automatically after training.
+
+Press Enter on an empty box to use only the simulators. You can also store
+the key as a Colab secret named `IBM_QUANTUM_TOKEN`, so you are not asked
+each time.
+
+Never save a notebook copy with the key in it to GitHub, and never share the
+key in a chat. If that has happened, delete the key in the IBM Quantum
+dashboard and create a new one.
+
+### Results without hardware
+
+From one local run (3 epochs, seed 42):
+
+| Model | Accuracy on 64 held-out images |
+| --- | --- |
+| exact simulator | 1.000 |
+| noisy `FakeTorino` model, 1024 shots | 1.000 (device ⟨Z⟩ within 0.03 of exact on average) |
+
+Digits 0 and 1 are easy; set `digits=(3, 5)` for a harder task where hardware
+noise has a visible effect.

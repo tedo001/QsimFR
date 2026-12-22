@@ -25,12 +25,16 @@
 
 # %%
 # Install PennyLane (Colab already has PyTorch, torchvision, scikit-learn and matplotlib).
+import importlib.metadata
 import importlib.util
 import subprocess
 import sys
 
 if importlib.util.find_spec("pennylane") is None:
+    _numpy_before = importlib.metadata.version("numpy")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pennylane"])
+    if "numpy" in sys.modules and importlib.metadata.version("numpy") != _numpy_before:
+        print("NumPy was upgraded during installation: use Runtime → Restart session, then run all cells again.")
 
 # %%
 import copy

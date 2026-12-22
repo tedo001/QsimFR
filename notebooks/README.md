@@ -1,9 +1,10 @@
 # Hybrid quantum machine learning notebooks
 
-Two Google Colab notebooks:
+Three Google Colab notebooks:
 
 | Notebook | What it does | Open |
 | --- | --- | --- |
+| `qyolo_hybrid_coco128.ipynb` | YOLO-style object detector on COCO128 with a quantum classification stage: PyTorch + PennyLane + Qiskit, optional IBM Quantum run | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/qyolo_hybrid_coco128.ipynb) |
 | `hybrid_qml_pennylane.ipynb` | PyTorch + PennyLane hybrid classifier on COCO128, MNIST or breast cancer, simulated | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/hybrid_qml_pennylane.ipynb) |
 | `mnist_qnn_ibm_quantum.ipynb` | Qiskit + PyTorch MNIST classifier, trained on a simulator and tested on an IBM Quantum computer | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/mnist_qnn_ibm_quantum.ipynb) |
 
@@ -156,3 +157,60 @@ PyTorch twin of the trained circuit (a fixed real 16×16 matrix, since the
 circuit only uses RY and CX), checked against an exact Qiskit statevector to
 about 1e-7. The ONNX model runs with ONNX Runtime and needs no Qiskit.
 Section 12 predicts test images and digits you upload.
+
+## 3. QYOLO: hybrid object detector on COCO128
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tedo001/QsimFR/blob/tedo/notebooks/qyolo_hybrid_coco128.ipynb)
+
+`qyolo_hybrid_coco128.ipynb` trains a YOLO-style object detector. The
+classical network finds **where** objects are, and a quantum circuit decides
+**what** they are:
+
+```
+image ─► CSPDarknet ─► PAFPN neck ─► decoupled anchor-free head
+         backbone      P3 P4 P5      ├─ box branch → where the object is      (classical)
+                                     ├─ objectness → whether there is one     (classical)
+                                     └─ 6 angles ─► 6-qubit circuit ─► class  (quantum)
+```
+
+- **PyTorch** runs the detector, the losses and the optimiser. The backbone,
+  neck and head follow YOLOX, an anchor-free YOLO. The model code is written
+  out in the notebook. It starts from the open-source YOLOX weights
+  (Apache-2.0), pretrained on COCO train2017; `MODEL` picks `yolox_s`, `_m`
+  (default, 25 M parameters), `_l` or `_x`.
+- **PennyLane** simulates the 6-qubit circuit inside PyTorch, so it trains by
+  backpropagation together with the rest. It replaces YOLOX's 80-class layer.
+  The circuit is RY encoding, then three `Rot` + CNOT-chain layers, with ⟨Z⟩ on
+  each qubit. A linear read-out gives 6 classes: person, car, chair, cup, book
+  and "other".
+- **Qiskit** rebuilds the trained circuit gate by gate. It runs the circuit on a
+  noisy local model of an IBM device (`FakeTorino`) and, if you give an API key,
+  on a real IBM quantum computer.
+
+### Pipeline
+
+| Step | What happens |
+| --- | --- |
+| Data | COCO128 (128 images) is split 80/20 into train and validation. The test set is 150 COCO **val2017** photos that contain a named class; neither the pretraining nor the fine-tuning saw them. |
+| Labels | the 5 named classes, plus every other COCO object as "other": the detector keeps finding all objects, and the circuit learns which ones to report |
+| Augmentation | mosaic, random scale and shift, colour jitter, horizontal flip |
+| Label assignment | ATSS: the nearest 9 locations per pyramid level, kept if their IoU is above mean + std |
+| Loss | Complete-IoU box loss, quality focal loss for objectness, cross-entropy of the quantum classifier |
+| Optimiser | AdamW with three learning rates (backbone and neck, head, circuit), warm-up, cosine decay, backbone frozen for the first 2 epochs, EMA weights, mixed precision on GPU |
+| Auto-save | `runs/qyolo/weights/last.pt` every epoch, `best.pt` whenever validation fitness improves, and `results.csv` |
+| Accuracy | mAP50, mAP50-95, precision and recall on the test photos; the circuit's recognition accuracy and confusion matrix |
+| Live inference | every test photo goes through `predict()` one at a time, with a running score, timing and a contact sheet of all photos; on Colab, a webcam snapshot and photo upload |
+| Quantum devices | the candidate objects of 16 test photos, classified exactly, on `FakeTorino` and on a real IBM QPU, in one job with a QPU-time guard |
+| Export | `qyolo_best.pt`, `qyolo_detector.onnx`, `qyolo_quantum_head.onnx` (an exact twin of the trained circuit), `quantum_circuit.qasm`; the test set is re-scored with ONNX Runtime alone |
+
+### Run it on Colab
+
+1. Click **Open in Colab** above, then **Runtime → Change runtime type → T4 GPU**.
+2. In the **Settings** form, set `EPOCHS` (default 30), `MODEL`, `IMG_SIZE`,
+   `BATCH_SIZE`, `USE_QUANTUM` and `TEST_PHOTOS`.
+3. **Runtime → Run all.** Section 1b asks for an IBM Quantum API key; press
+   Enter on the empty box to use simulators only.
+
+With an API key, section 11 sends one job of 128 circuits × 1024 shots,
+estimated at 45 s of QPU time. It refuses to submit above `max_qpu_seconds`
+(90 s) or above your remaining time.

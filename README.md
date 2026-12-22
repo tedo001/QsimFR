@@ -266,9 +266,14 @@ explains what the framework does, walks through the studio screen by screen,
 gives a runnable example for every SDK feature, and shows how to plan,
 script and report a research study.
 
-**Hybrid QML on Google Colab:** [`notebooks/`](notebooks/README.md) has a
-ready-to-run PyTorch + PennyLane notebook that trains a classical backbone with
-a quantum prediction layer on COCO128, MNIST or the breast-cancer dataset.
+**Hybrid QML on Google Colab:** [`notebooks/`](notebooks/README.md) has three
+ready-to-run notebooks:
+
+- a PyTorch + PennyLane classifier with a quantum prediction layer, for
+  COCO128, MNIST or the breast-cancer dataset;
+- a Qiskit MNIST classifier tested on IBM Quantum hardware;
+- QYOLO, a YOLO-style COCO128 object detector whose classification stage is a
+  quantum circuit (PyTorch + PennyLane + Qiskit).
 
 [ARCHITECTURE.md](ARCHITECTURE.md) covers the design:
 

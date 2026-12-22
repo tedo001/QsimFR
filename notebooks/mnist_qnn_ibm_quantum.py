@@ -25,7 +25,7 @@
 # API key in section 1b.
 
 # %%
-# Install Qiskit, the IBM Runtime client, the Aer simulator and Qiskit Machine Learning.
+# Install Qiskit, the IBM Runtime client, the Aer simulator, Qiskit Machine Learning and ONNX tools.
 # Colab already has PyTorch, torchvision, scikit-learn and matplotlib.
 import importlib.metadata
 import importlib.util
@@ -33,31 +33,39 @@ import subprocess
 import sys
 
 if any(importlib.util.find_spec(m) is None
-       for m in ("qiskit", "qiskit_ibm_runtime", "qiskit_aer", "qiskit_machine_learning")):
+       for m in ("qiskit", "qiskit_ibm_runtime", "qiskit_aer", "qiskit_machine_learning", "onnxscript", "onnxruntime")):
     _numpy_before = importlib.metadata.version("numpy")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-q",
-                           "qiskit", "qiskit-ibm-runtime", "qiskit-aer", "qiskit-machine-learning"])
+                           "qiskit", "qiskit-ibm-runtime", "qiskit-aer", "qiskit-machine-learning",
+                           "onnx", "onnxscript", "onnxruntime"])
     if "numpy" in sys.modules and importlib.metadata.version("numpy") != _numpy_before:
         print("NumPy was upgraded during installation: use Runtime → Restart session, then run all cells again.")
 
 # %%
 import copy
+import json
 import os
 import random
+import shutil
 import time
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import onnxruntime as ort
 import qiskit
+import qiskit.qasm3
 import qiskit_ibm_runtime
 import torch
 import torch.nn as nn
+from PIL import Image, ImageOps
 from qiskit import QuantumCircuit
 from qiskit.circuit import ParameterVector
 from qiskit.circuit.library import real_amplitudes
 from qiskit.primitives import StatevectorEstimator
-from qiskit.quantum_info import SparsePauliOp
+from qiskit.quantum_info import Operator, SparsePauliOp, Statevector
 from qiskit.transpiler import generate_preset_pass_manager
 from qiskit_aer.primitives import EstimatorV2 as AerEstimator
 from qiskit_ibm_runtime import EstimatorV2, QiskitRuntimeService
@@ -228,7 +236,7 @@ print(f"{len(input_params)} input parameters, {len(weight_params)} trainable cir
 # %% [markdown]
 # ## 4. The hybrid model
 #
-# `EstimatorQNN` evaluates the circuit with Qiskit's exact `StatevectorEstimator`
+# `EstimatorQNN` evaluates the circuit exactly with Qiskit's `StatevectorEstimator`
 # and computes gradients with the parameter-shift rule. `TorchConnector` turns
 # it into a `torch.nn.Module`. `input_gradients=True` lets the gradient flow
 # back into the CNN, so the classical and quantum parts train together.
@@ -254,7 +262,8 @@ class HybridNet(nn.Module):
 
 
 qnn = EstimatorQNN(circuit=circuit, estimator=StatevectorEstimator(), observables=observables,
-                   input_params=input_params, weight_params=weight_params, input_gradients=True)
+                   input_params=input_params, weight_params=weight_params, input_gradients=True,
+                   default_precision=0.0)   # exact values; the default 1/64 adds sampling noise
 model = HybridNet(qnn, cfg.n_qubits, len(class_names))
 print("trainable parameters:", sum(p.numel() for p in model.parameters() if p.requires_grad),
       f"(quantum: {len(weight_params)})")
@@ -544,3 +553,193 @@ plt.show()
 #   3. ~2 min: `reps` = 1, 2, 3 trained circuits, to see how circuit depth
 #      trades expressiveness against hardware noise;
 #   4. keep the rest in reserve for repeats on another day, since devices drift.
+
+# %% [markdown]
+# ## 11. Save the model as .pt and ONNX
+#
+# The Qiskit layer cannot be written to ONNX, because it calls Qiskit while it
+# runs. This circuit only uses RY and CX gates, though, so once trained it is a
+# fixed real 16×16 matrix. `ExactQuantumLayer` is a pure-PyTorch twin of the
+# trained circuit that returns the same ⟨Z⟩ values; the cell checks this
+# against an exact Qiskit statevector before exporting.
+#
+# Files written to `mnist_qnn_export/` and downloaded as a zip:
+#
+# | File | What it is |
+# | --- | --- |
+# | `model.pt` | checkpoint of the Qiskit model (reload with `model.load_state_dict`) |
+# | `model_standalone.pt` | the whole exportable PyTorch model (`torch.load(..., weights_only=False)`) |
+# | `model.onnx` | image → class probabilities, runs with ONNX Runtime and no Qiskit |
+# | `circuit_template.qasm`, `circuit_trained.qasm` | the circuit as OpenQASM 3, before and after training |
+# | `summary.json` | settings, trained weights, accuracies and the IBM job ID |
+
+# %%
+export_dir = Path("mnist_qnn_export")
+export_dir.mkdir(exist_ok=True)
+model.eval()
+n = cfg.n_qubits
+q_weights = model.qnn.weight.detach().numpy()
+trained_circuit = circuit.assign_parameters(dict(zip(weight_params, q_weights)))
+
+
+class ExactQuantumLayer(nn.Module):
+    """Pure-PyTorch twin of the trained circuit: identical ⟨Z_i⟩ outputs, exportable to ONNX.
+
+    RY(x_i) on |0> gives the real product state cos(x_i/2)|0> + sin(x_i/2)|1>. The trained
+    RealAmplitudes block (RY + CX only) is a fixed real 16x16 matrix U. So
+    psi = U @ product_state and <Z_i> = sum_k psi_k^2 * (+1 or -1 for bit i of k).
+    """
+
+    def __init__(self, trained, n_qubits):
+        super().__init__()
+        block = QuantumCircuit(n_qubits)
+        for inst in trained.data[n_qubits:]:          # skip the n input RY gates
+            block.append(inst)
+        U = Operator(block).data
+        assert np.abs(U.imag).max() < 1e-9, "circuit block is not real; twin needs complex math"
+        k = torch.arange(2 ** n_qubits)
+        bits = torch.stack([(k >> i) & 1 for i in range(n_qubits)], dim=1)   # Qiskit order: qubit i = bit i
+        self.register_buffer("U", torch.tensor(U.real, dtype=torch.float32))
+        self.register_buffer("bits", bits.bool())
+        self.register_buffer("Z", (1 - 2 * bits).float())
+
+    def forward(self, angles):                         # (B, n) -> (B, n)
+        c, s = torch.cos(angles / 2), torch.sin(angles / 2)
+        amp = torch.where(self.bits, s[:, None, :], c[:, None, :]).prod(dim=2)
+        psi = amp @ self.U.T
+        return (psi * psi) @ self.Z
+
+
+class ExportableHybrid(nn.Module):
+    """image (B,1,28,28), MNIST-normalised -> class probabilities (B,2)"""
+
+    def __init__(self, model, quantum_twin):
+        super().__init__()
+        self.cnn, self.head, self.quantum = model.cnn, model.head, quantum_twin
+
+    def forward(self, x):
+        angles = torch.tanh(self.cnn(x)) * (np.pi / 2)
+        return torch.softmax(self.head(self.quantum(angles)), dim=1)
+
+
+twin = ExactQuantumLayer(trained_circuit, n)
+export_model = ExportableHybrid(model, twin).eval()
+
+# Check the twin against an exact Qiskit statevector before exporting.
+# (The notebook's EstimatorQNN may add ±1/64 sampling noise, so it is not used as the reference.)
+x_check, _ = next(iter(test_loader))
+with torch.no_grad():
+    a_check = model.angles(x_check)
+    twin_evs = twin(a_check).numpy()
+    exact = []
+    for a in a_check.numpy().astype(float):
+        sv = Statevector(trained_circuit.assign_parameters(dict(zip(input_params, a))))
+        exact.append([sv.expectation_value(o).real for o in observables])
+    exact = np.array(exact)
+    p_twin = export_model(x_check)
+print(f"quantum twin vs exact Qiskit statevector: max |⟨Z⟩ difference| = {np.abs(twin_evs - exact).max():.1e}")
+
+# 1. PyTorch: full checkpoint (Qiskit model) and the standalone exportable model
+torch.save({"config": asdict(cfg), "classes": class_names, "state_dict": model.state_dict(),
+            "history": globals().get("history")}, export_dir / "model.pt")
+torch.save(export_model, export_dir / "model_standalone.pt")
+
+# 2. ONNX, with a dynamic batch size
+dummy = torch.zeros(1, 1, 28, 28)
+torch.onnx.export(export_model, (dummy,), str(export_dir / "model.onnx"), input_names=["image"],
+                  output_names=["probabilities"], dynamic_shapes={"x": {0: torch.export.Dim("batch")}},
+                  dynamo=True, external_data=False)   # one self-contained .onnx file
+sess = ort.InferenceSession(str(export_dir / "model.onnx"))
+p_onnx = sess.run(None, {"image": x_check.numpy().astype(np.float32)})[0]
+print(f"ONNX vs PyTorch: max |probability difference| = {np.abs(p_onnx - p_twin.numpy()).max():.1e}")
+
+# 3. The circuit as OpenQASM 3 (template, and with trained weights filled in)
+(export_dir / "circuit_template.qasm").write_text(qiskit.qasm3.dumps(circuit))
+(export_dir / "circuit_trained.qasm").write_text(qiskit.qasm3.dumps(trained_circuit))
+
+# 4. Summary and device results
+summary = {
+    "exported_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "task": f"MNIST {cfg.digits[0]} vs {cfg.digits[1]}",
+    "classes": class_names,
+    "onnx": {"input": "image float32 (batch, 1, 28, 28), pixels/255 then (v - 0.1307) / 0.3081",
+             "output": "probabilities float32 (batch, 2)"},
+    "quantum_weights": {p.name: float(v) for p, v in zip(weight_params, q_weights)},
+    "accuracy_on_held_out_images": {k: {"trained_readout": float(v[0]), "device_calibrated_readout": float(v[1])}
+                                    for k, v in globals().get("results", {}).items()},
+}
+if cfg.run_on_hardware and globals().get("job") is not None:
+    summary["ibm_job"] = {"job_id": job.job_id(), "backend": backend.name}
+(export_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+if Path("hardware_results.npz").exists():
+    shutil.copy("hardware_results.npz", export_dir / "hardware_results.npz")
+
+archive = shutil.make_archive("mnist_qnn_export", "zip", export_dir)
+for f in sorted(export_dir.iterdir()):
+    print(f"  {f.name:<24} {f.stat().st_size / 1024:8.1f} KB")
+try:
+    from google.colab import files
+    files.download(archive)                            # downloads the zip to your computer
+except ImportError:
+    print("archive:", archive)
+
+# %% [markdown]
+# ## 12. Make predictions
+#
+# Runs the ONNX model on test images and on digits you upload. Photos of dark
+# ink on white paper are inverted automatically to match MNIST.
+
+# %%
+onnx_session = ort.InferenceSession("mnist_qnn_export/model.onnx")
+
+
+def preprocess(img):
+    """Any image (PIL, file path or array) -> MNIST-normalised tensor (1, 1, 28, 28).
+
+    Photos of dark ink on white paper are inverted to match MNIST (white digit on black).
+    """
+    if isinstance(img, (str, Path)):
+        img = Image.open(img)
+    if not isinstance(img, Image.Image):
+        img = Image.fromarray(np.asarray(img).astype(np.uint8))
+    img = img.convert("L")
+    if np.asarray(img).mean() > 127:
+        img = ImageOps.invert(img)
+    img = img.resize((28, 28), Image.BILINEAR)
+    x = torch.tensor(np.asarray(img), dtype=torch.float32) / 255.0
+    return ((x - 0.1307) / 0.3081)[None, None]
+
+
+def predict_images(x, engine="onnx"):
+    """x: (B, 1, 28, 28) normalised tensor -> (predicted class index, probabilities)."""
+    if engine == "onnx":
+        probs = onnx_session.run(None, {"image": x.numpy().astype(np.float32)})[0]
+    else:                                              # "qiskit": the original model on Qiskit's simulator
+        with torch.no_grad():
+            probs = torch.softmax(model(x), dim=1).numpy()
+    return probs.argmax(1), probs
+
+
+# 1. Predict a batch of test images and show them
+x_test, y_test = next(iter(test_loader))
+pred, probs = predict_images(x_test)
+print(f"accuracy on this batch: {(pred == y_test.numpy()).mean():.3f}")
+fig, axes = plt.subplots(2, 8, figsize=(14, 4))
+for ax, img, p, pr, t in zip(axes.flat, x_test, pred, probs, y_test):
+    ax.imshow(img.squeeze(), cmap="gray")
+    ax.set_title(f"pred {class_names[p]} ({pr[p]:.0%})", color="black" if p == t else "red", fontsize=9)
+    ax.axis("off")
+plt.suptitle("ONNX model predictions (red = wrong)")
+plt.tight_layout()
+plt.show()
+
+# 2. Predict your own image: upload a photo or drawing of a digit
+try:
+    from google.colab import files
+    print(f"Upload images of the digits {class_names} (or cancel to skip):")
+    for name in files.upload():
+        p, pr = predict_images(preprocess(name))
+        print(f"{name}: predicted {class_names[p[0]]} "
+              + ", ".join(f"P({c})={v:.2f}" for c, v in zip(class_names, pr[0])))
+except ImportError:
+    pass

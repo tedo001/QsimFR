@@ -133,14 +133,26 @@ Never save a notebook copy with the key in it to GitHub, and never share the
 key in a chat. If that has happened, delete the key in the IBM Quantum
 dashboard and create a new one.
 
-### Results without hardware
+### Results
 
-From one local run (3 epochs, seed 42):
+Accuracy on 64 held-out images (digits 0 vs 1, 3 epochs, seed 42):
 
-| Model | Accuracy on 64 held-out images |
-| --- | --- |
-| exact simulator | 1.000 |
-| noisy `FakeTorino` model, 1024 shots | 1.000 (device ⟨Z⟩ within 0.03 of exact on average) |
+| Run | Accuracy | Signal kept | Mean ⟨Z⟩ error | QPU time |
+| --- | --- | --- | --- | --- |
+| exact simulator | 1.000 | 100% | 0 | — |
+| noisy `FakeTorino` model, 1024 shots | 1.000 | 98% | 0.031 | — |
+| real `ibm_kingston`, 1024 shots, TREX | 1.000 | 93% | 0.044 | 32 s |
 
-Digits 0 and 1 are easy; set `digits=(3, 5)` for a harder task where hardware
-noise has a visible effect.
+The noise model's prediction (0.031) was close to the measured hardware error
+(0.044). Digits 0 and 1 are easy; set `digits=(3, 5)` for a harder task where
+hardware noise has a visible effect.
+
+### Export and prediction
+
+Section 11 saves the model as `model.pt` (Qiskit checkpoint),
+`model_standalone.pt` and `model.onnx`, plus the circuit as OpenQASM 3, and
+downloads them as a zip. The quantum layer is exported through an exact
+PyTorch twin of the trained circuit (a fixed real 16×16 matrix, since the
+circuit only uses RY and CX), checked against an exact Qiskit statevector to
+about 1e-7. The ONNX model runs with ONNX Runtime and needs no Qiskit.
+Section 12 predicts test images and digits you upload.
